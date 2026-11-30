@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use crate::require_org_membership;
 
+pub mod copy;
 pub mod create;
 pub mod delete;
 pub mod dossier_pdf;
@@ -27,6 +28,7 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         .typed_get(list::handler)
         .typed_put(save_dossier::handler)
         .typed_post(create::handler)
+        .typed_post(copy::handler)
         .typed_get(get_one::handler)
         .typed_put(update::handler)
         .typed_delete(delete::handler)
@@ -38,6 +40,13 @@ pub fn router(_state: &AppState) -> Router<AppState> {
 #[derive(TypedPath, Deserialize)]
 #[typed_path("/api/v1/organizations/{organization_id}/projects/{project_id}/dafs")]
 pub struct ProjectDafsPath {
+    pub organization_id: OrganizationId,
+    pub project_id: ProjectId,
+}
+
+#[derive(TypedPath, Deserialize)]
+#[typed_path("/api/v1/organizations/{organization_id}/projects/{project_id}/dafs/copy")]
+pub struct ProjectDafsCopyPath {
     pub organization_id: OrganizationId,
     pub project_id: ProjectId,
 }

@@ -1,5 +1,5 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use mestier_core::{DafAttachment, DafStatus, LibraryPhotoId, ProductId, SupplierSnapshot};
+use mestier_core::{DafAttachment, DafId, DafStatus, LibraryPhotoId, ProductId, SupplierSnapshot};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -68,4 +68,9 @@ pub struct PlaceDafPhotoRequest {
     /// A photo of the organization's library. It is copied: deleting it from
     /// the library later keeps the DAF's image.
     pub photo_id: LibraryPhotoId,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CopyDafsRequest {
+    pub daf_ids: Vec<DafId>,
 }

@@ -10,7 +10,10 @@ use crate::{
         doe::{
             Doe, DoeFile, DoeId, DoeParty, DoeSection, DoeSectionContent, DoeSupply, PartyRole,
             PhotosPerPage, Revision, SupplierSnapshot,
-            commands::{CreateDoeCommand, DraftSupplyFromProductCommand, UpdateDoeCommand},
+            commands::{
+                CreateDoeCommand, DraftSuppliesFromDoeCommand, DraftSupplyFromProductCommand,
+                UpdateDoeCommand,
+            },
             ports::DoeRepository,
             render::DoeDocument,
         },
@@ -32,6 +35,28 @@ pub const MAX_SECTIONS: usize = 30;
 /// real job (the reference DOE has about 40), and what bounds the PDF
 /// route: every one of them is downloaded and laid out on each export.
 pub const MAX_FILES: usize = 300;
+
+pub const MAX_DRAFTED_SUPPLIES: usize = 100;
+
+pub fn check_draft_batch(count: usize) -> Result<(), CoreError> {
+    if count == 0 || count > MAX_DRAFTED_SUPPLIES {
+        return Err(CoreError::Conflict(format!(
+            "give 1 to {MAX_DRAFTED_SUPPLIES} items to copy"
+        )));
+    }
+    Ok(())
+}
+
+fn find_supply(doe: &Doe, id: Uuid) -> Option<&DoeSupply> {
+    doe.sections
+        .iter()
+        .filter_map(|section| match &section.content {
+            DoeSectionContent::Supplies { supplies, .. } => Some(supplies),
+            _ => None,
+        })
+        .flatten()
+        .find(|supply| supply.id == id)
+}
 
 fn distinct_file_keys(doe: &Doe) -> usize {
     let mut keys = std::collections::HashSet::new();
@@ -463,6 +488,33 @@ where
             photo_columns: Default::default(),
             datasheet_keys: product.datasheet_keys,
         })
+    }
+
+    pub async fn draft_supplies_from_doe(
+        &mut self,
+        command: DraftSuppliesFromDoeCommand,
+    ) -> Result<Vec<DoeSupply>, CoreError> {
+        check_draft_batch(command.supply_ids.len())?;
+        let target = self.get_doe(command.doe_id).await?;
+        let source = self.get_doe(command.source_doe_id).await?;
+        if source.organization_id != target.organization_id {
+            return Err(CoreError::NotFound);
+        }
+
+        command
+            .supply_ids
+            .iter()
+            .map(|id| {
+                find_supply(&source, *id)
+                    .map(|supply| DoeSupply {
+                        id: generate_uuid_v7(),
+                        ..supply.clone()
+                    })
+                    .ok_or_else(|| {
+                        CoreError::Conflict(format!("supply {id} is not in the source DOE"))
+                    })
+            })
+            .collect()
     }
 
     /// The DOE as it will be printed, in its project's style if it has one,
@@ -1906,5 +1958,165 @@ mod placement_tests {
             place_file(&doe, any_section(), "doe/a".to_owned(), None),
             Err(PlacementRefusal::SectionLimit)
         );
+    }
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use chrono::NaiveDate;
+
+    use super::*;
+    use crate::{
+        OrganizationId, ProjectId,
+        domain::doe::{MakerLabel, ports::MockDoeRepository},
+    };
+
+    fn supply(designation: &str) -> DoeSupply {
+        DoeSupply {
+            id: Uuid::new_v4(),
+            source_product_id: None,
+            title: Some("Plantation d'arbres".to_owned()),
+            designation: designation.to_owned(),
+            dpgf_ref: Some("4.2.1".to_owned()),
+            destination: Some("Parvis".to_owned()),
+            supplier: Some(SupplierSnapshot {
+                name: "Pépinières Soupe".to_owned(),
+                address: Some("Châtillon".to_owned()),
+                phone: None,
+                email: None,
+            }),
+            maker: Some("Soupe".to_owned()),
+            specs: Some("Tige 18/20".to_owned()),
+            photos: vec![DoeFile {
+                key: "doe/photo".to_owned(),
+                caption: Some("Sujet".to_owned()),
+            }],
+            photo_columns: Default::default(),
+            datasheet_keys: vec!["doe/fiche.pdf".to_owned()],
+        }
+    }
+
+    fn doe(organization_id: OrganizationId, supplies: Vec<DoeSupply>) -> Doe {
+        let now = Utc::now();
+        Doe {
+            id: DoeId(Uuid::new_v4()),
+            organization_id,
+            project_id: ProjectId(Uuid::new_v4()),
+            model_id: None,
+            title: "Référence".to_owned(),
+            place: None,
+            lot: None,
+            issued_on: NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            author: None,
+            revision: Revision::try_from("A".to_owned()).unwrap(),
+            cover_photo_key: None,
+            parties: Vec::new(),
+            sections: vec![DoeSection {
+                id: Uuid::new_v4(),
+                title: "Végétaux".to_owned(),
+                enabled: true,
+                content: DoeSectionContent::Supplies {
+                    maker_label: MakerLabel::Nursery,
+                    supplies,
+                },
+            }],
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn repository(does: Vec<Doe>) -> MockDoeRepository {
+        let mut repository = MockDoeRepository::new();
+        repository.expect_find_by_id().returning(move |id| {
+            let found = does.iter().find(|doe| doe.id == id).cloned();
+            Box::pin(async move { Ok(found) })
+        });
+        repository
+    }
+
+    fn command(target: &Doe, source: &Doe, supply_ids: Vec<Uuid>) -> DraftSuppliesFromDoeCommand {
+        DraftSuppliesFromDoeCommand {
+            actor: authz::Subject::system(),
+            doe_id: target.id,
+            source_doe_id: source.id,
+            supply_ids,
+        }
+    }
+
+    #[tokio::test]
+    async fn supplies_are_copied_with_their_files_in_the_asked_order() {
+        let organization_id = OrganizationId(Uuid::new_v4());
+        let first = supply("Érable");
+        let second = supply("Tilleul");
+        let source = doe(organization_id, vec![first.clone(), second.clone()]);
+        let target = doe(organization_id, Vec::new());
+        let command = command(&target, &source, vec![second.id, first.id]);
+
+        let drafts = DoeService::new(repository(vec![source, target]))
+            .draft_supplies_from_doe(command)
+            .await
+            .unwrap();
+
+        assert_eq!(drafts.len(), 2);
+        assert_eq!(drafts[0].designation, "Tilleul");
+        assert_eq!(drafts[1].designation, "Érable");
+        assert_ne!(drafts[1].id, first.id);
+        assert_eq!(
+            drafts[1],
+            DoeSupply {
+                id: drafts[1].id,
+                ..first
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_source_of_another_organization_is_not_found() {
+        let source = doe(OrganizationId(Uuid::new_v4()), vec![supply("Érable")]);
+        let target = doe(OrganizationId(Uuid::new_v4()), Vec::new());
+        let supply_id = match &source.sections[0].content {
+            DoeSectionContent::Supplies { supplies, .. } => supplies[0].id,
+            other => panic!("not a supplies section: {other:?}"),
+        };
+        let command = command(&target, &source, vec![supply_id]);
+
+        let error = DoeService::new(repository(vec![source, target]))
+            .draft_supplies_from_doe(command)
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, CoreError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn a_supply_missing_from_the_source_is_refused() {
+        let organization_id = OrganizationId(Uuid::new_v4());
+        let source = doe(organization_id, vec![supply("Érable")]);
+        let target = doe(organization_id, Vec::new());
+        let command = command(&target, &source, vec![Uuid::new_v4()]);
+
+        let error = DoeService::new(repository(vec![source, target]))
+            .draft_supplies_from_doe(command)
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, CoreError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn an_empty_or_oversized_batch_is_refused() {
+        let organization_id = OrganizationId(Uuid::new_v4());
+        let source = doe(organization_id, Vec::new());
+        let target = doe(organization_id, Vec::new());
+
+        for supply_ids in [Vec::new(), vec![Uuid::new_v4(); MAX_DRAFTED_SUPPLIES + 1]] {
+            let command = command(&target, &source, supply_ids);
+            let error = DoeService::new(repository(vec![source.clone(), target.clone()]))
+                .draft_supplies_from_doe(command)
+                .await
+                .unwrap_err();
+
+            assert!(matches!(error, CoreError::Conflict(_)));
+        }
     }
 }

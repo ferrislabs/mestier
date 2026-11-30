@@ -3,18 +3,20 @@ use common::{CoreError, generate_uuid_v7};
 
 use crate::{
     Customer, Daf, DafAttachment, DafDesignation, DafDossier, DafId, DafNumber, DafStatus,
-    DafSummary, DoeStyle, Organization, OrganizationId, Project, ProjectId, SupplierSnapshot,
+    DafSummary, DoeStyle, DoeSupply, Organization, OrganizationId, Project, ProjectId,
+    SupplierSnapshot,
     domain::{
         customer::ports::CustomerRepository,
         daf::{
             MAX_ATTACHMENTS, MAX_DAFS_PER_PROJECT,
             commands::{
-                CreateDafCommand, PlaceDafPhotoCommand, UpdateDafCommand, UpdateDafDossierCommand,
+                CopyDafsCommand, CreateDafCommand, PlaceDafPhotoCommand, UpdateDafCommand,
+                UpdateDafDossierCommand,
             },
             ports::DafRepository,
             render::DafDocument,
         },
-        doe::{PartyRole, ports::DoeRepository},
+        doe::{PartyRole, ports::DoeRepository, service::check_draft_batch},
         doe_model::{
             ports::{DoeModelRepository, DoeSettingsRepository},
             service::inherited_style,
@@ -80,6 +82,15 @@ fn installer_of(organization: &Organization) -> Option<String> {
     .collect::<Vec<_>>()
     .join("\n");
     (!lines.is_empty()).then_some(lines)
+}
+
+fn number_after(last: Option<DafNumber>) -> Result<DafNumber, CoreError> {
+    match last {
+        None => DafNumber::try_from(1),
+        Some(last) => last.next().ok_or_else(|| {
+            CoreError::Conflict(format!("no DAF number left past {}", DafNumber::MAX))
+        }),
+    }
 }
 
 fn attachment_name(index: usize) -> String {
@@ -306,12 +317,7 @@ where
                 "a project holds at most {MAX_DAFS_PER_PROJECT} DAF"
             )));
         }
-        let number = match existing.iter().map(|summary| summary.number).max() {
-            None => DafNumber::try_from(1)?,
-            Some(last) => last.next().ok_or_else(|| {
-                CoreError::Conflict(format!("no DAF number left past {}", DafNumber::MAX))
-            })?,
-        };
+        let number = number_after(existing.iter().map(|summary| summary.number).max())?;
 
         let organization = lookups.organization(organization_id).await?;
         let product = match command.product_id {
@@ -395,6 +401,82 @@ where
             self.repository.upsert_dossier(&dossier).await?;
         }
         self.repository.insert(&daf).await
+    }
+
+    pub async fn copy_into<PR, OR, CR, DR>(
+        &mut self,
+        command: CopyDafsCommand,
+        lookups: &mut DafLookups<'_, PR, OR, CR, DR>,
+    ) -> Result<Vec<Daf>, CoreError>
+    where
+        PR: ProjectRepository,
+        OR: OrganizationRepository,
+        CR: CustomerRepository,
+        DR: DoeRepository,
+    {
+        if command.daf_ids.is_empty() {
+            return Err(CoreError::Conflict(
+                "give at least one DAF to copy".to_owned(),
+            ));
+        }
+        let organization_id = command.organization_id;
+        let dossier = self
+            .dossier(organization_id, command.project_id, lookups)
+            .await?;
+
+        let existing = self.repository.list_summaries(command.project_id).await?;
+        if existing.len().saturating_add(command.daf_ids.len()) > MAX_DAFS_PER_PROJECT {
+            return Err(CoreError::Conflict(format!(
+                "a project holds at most {MAX_DAFS_PER_PROJECT} DAF"
+            )));
+        }
+
+        let mut sources = Vec::with_capacity(command.daf_ids.len());
+        for id in &command.daf_ids {
+            sources.push(self.get_in(organization_id, *id).await?);
+        }
+
+        if dossier.updated_at.is_none() {
+            self.repository.upsert_dossier(&dossier).await?;
+        }
+
+        let now = Utc::now();
+        let mut last = existing.iter().map(|summary| summary.number).max();
+        let mut copies = Vec::with_capacity(sources.len());
+        for source in sources {
+            let number = number_after(last)?;
+            last = Some(number);
+            let copy = Daf {
+                id: DafId(generate_uuid_v7()),
+                project_id: command.project_id,
+                number,
+                project_owner: None,
+                project_manager: None,
+                status: DafStatus::Pending,
+                sent_on: None,
+                issued_on: now.date_naive(),
+                returned_on: None,
+                review_note: None,
+                created_at: now,
+                updated_at: now,
+                ..source
+            };
+            copies.push(self.repository.insert(&copy).await?);
+        }
+        Ok(copies)
+    }
+
+    pub async fn doe_supplies(
+        &mut self,
+        organization_id: OrganizationId,
+        daf_ids: &[DafId],
+    ) -> Result<Vec<DoeSupply>, CoreError> {
+        check_draft_batch(daf_ids.len())?;
+        let mut supplies = Vec::with_capacity(daf_ids.len());
+        for id in daf_ids {
+            supplies.push(self.get_in(organization_id, *id).await?.to_doe_supply());
+        }
+        Ok(supplies)
     }
 
     pub async fn replace(&mut self, command: UpdateDafCommand) -> Result<Daf, CoreError> {
@@ -1407,6 +1489,203 @@ mod tests {
 
         let error = DafService::new(repository)
             .get_in(OrganizationId(Uuid::new_v4()), id)
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, CoreError::NotFound));
+    }
+
+    fn filled_daf(fixture: &Fixture) -> Daf {
+        Daf {
+            project_id: ProjectId(Uuid::new_v4()),
+            number: DafNumber::try_from(5).unwrap(),
+            price_ref: Some("6.5.5".to_owned()),
+            supplier: Some(SupplierSnapshot {
+                name: "KOMPAN".to_owned(),
+                address: None,
+                phone: None,
+                email: None,
+            }),
+            installer: Some("Treyve Paysages".to_owned()),
+            specs: Some("Chêne, 2 m".to_owned()),
+            observations: Some("Garantie 10 ans".to_owned()),
+            photo_key: Some("daf/photo".to_owned()),
+            attachments: vec![DafAttachment {
+                key: "daf/fiche.pdf".to_owned(),
+                name: "Fiche technique".to_owned(),
+            }],
+            project_owner: Some("Commune de Montilly".to_owned()),
+            project_manager: Some("Atelier Casa".to_owned()),
+            status: DafStatus::Accepted,
+            sent_on: NaiveDate::from_ymd_opt(2026, 11, 2),
+            issued_on: NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(),
+            returned_on: NaiveDate::from_ymd_opt(2026, 11, 9),
+            review_note: Some("RAS".to_owned()),
+            ..existing_daf(fixture)
+        }
+    }
+
+    fn repository_holding(
+        fixture: &Fixture,
+        dossier_stored: bool,
+        numbers: Vec<u16>,
+        dafs: Vec<Daf>,
+    ) -> MockDafRepository {
+        let mut repository = repository(fixture, dossier_stored, numbers);
+        repository.expect_find_by_id().returning(move |id| {
+            let found = dafs.iter().find(|daf| daf.id == id).cloned();
+            Box::pin(async move { Ok(found) })
+        });
+        repository
+    }
+
+    async fn copy(
+        fixture: &Fixture,
+        repository: MockDafRepository,
+        daf_ids: Vec<DafId>,
+    ) -> Result<Vec<Daf>, CoreError> {
+        let mut m = mocks(fixture, None);
+        let mut lookups = DafLookups {
+            projects: &mut m.projects,
+            organizations: &mut m.organizations,
+            customers: &mut m.customers,
+            does: &mut m.does,
+        };
+        DafService::new(repository)
+            .copy_into(
+                CopyDafsCommand {
+                    actor: actor(),
+                    organization_id: fixture.organization_id,
+                    project_id: fixture.project.id,
+                    daf_ids,
+                },
+                &mut lookups,
+            )
+            .await
+    }
+
+    #[tokio::test]
+    async fn a_copied_daf_keeps_its_sheet_and_restarts_its_follow_up() {
+        let fixture = fixture();
+        let source = filled_daf(&fixture);
+        let repository = repository_holding(&fixture, true, vec![1, 2], vec![source.clone()]);
+
+        let copies = copy(&fixture, repository, vec![source.id]).await.unwrap();
+
+        assert_eq!(copies.len(), 1);
+        let copied = &copies[0];
+        assert_ne!(copied.id, source.id);
+        assert_eq!(copied.project_id, fixture.project.id);
+        assert_eq!(copied.number.get(), 3);
+        assert_eq!(copied.designation, source.designation);
+        assert_eq!(copied.price_ref, source.price_ref);
+        assert_eq!(copied.supplier, source.supplier);
+        assert_eq!(copied.installer, source.installer);
+        assert_eq!(copied.specs, source.specs);
+        assert_eq!(copied.observations, source.observations);
+        assert_eq!(copied.photo_key, source.photo_key);
+        assert_eq!(copied.attachments, source.attachments);
+        assert_eq!(copied.project_owner, None);
+        assert_eq!(copied.project_manager, None);
+        assert_eq!(copied.status, DafStatus::Pending);
+        assert_eq!(copied.sent_on, None);
+        assert_eq!(copied.returned_on, None);
+        assert_eq!(copied.review_note, None);
+        assert_eq!(copied.issued_on, Utc::now().date_naive());
+    }
+
+    #[tokio::test]
+    async fn copied_dafs_take_the_next_numbers_in_the_asked_order() {
+        let fixture = fixture();
+        let first = filled_daf(&fixture);
+        let second = Daf {
+            id: DafId(Uuid::new_v4()),
+            designation: DafDesignation::try_from("Corbeille".to_owned()).unwrap(),
+            ..filled_daf(&fixture)
+        };
+        let repository =
+            repository_holding(&fixture, true, vec![4], vec![first.clone(), second.clone()]);
+
+        let copies = copy(&fixture, repository, vec![second.id, first.id])
+            .await
+            .unwrap();
+
+        assert_eq!(copies[0].number.get(), 5);
+        assert_eq!(copies[0].designation, second.designation);
+        assert_eq!(copies[1].number.get(), 6);
+        assert_eq!(copies[1].designation, first.designation);
+    }
+
+    #[tokio::test]
+    async fn copying_a_daf_of_another_organization_is_not_found() {
+        let fixture = fixture();
+        let foreign = Daf {
+            organization_id: OrganizationId(Uuid::new_v4()),
+            ..filled_daf(&fixture)
+        };
+        let repository = repository_holding(&fixture, true, vec![], vec![foreign.clone()]);
+
+        let error = copy(&fixture, repository, vec![foreign.id])
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, CoreError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn copying_past_the_project_limit_is_refused() {
+        let fixture = fixture();
+        let source = filled_daf(&fixture);
+        let numbers = (1..=MAX_DAFS_PER_PROJECT as u16).collect();
+        let repository = repository_holding(&fixture, true, numbers, vec![source.clone()]);
+
+        let error = copy(&fixture, repository, vec![source.id])
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, CoreError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn copying_nothing_is_refused() {
+        let fixture = fixture();
+        let repository = repository_holding(&fixture, true, vec![], Vec::new());
+
+        let error = copy(&fixture, repository, Vec::new()).await.unwrap_err();
+
+        assert!(matches!(error, CoreError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn dafs_become_doe_supplies_in_the_asked_order() {
+        let fixture = fixture();
+        let first = filled_daf(&fixture);
+        let second = Daf {
+            id: DafId(Uuid::new_v4()),
+            designation: DafDesignation::try_from("Corbeille".to_owned()).unwrap(),
+            ..filled_daf(&fixture)
+        };
+        let repository =
+            repository_holding(&fixture, true, vec![], vec![first.clone(), second.clone()]);
+
+        let supplies = DafService::new(repository)
+            .doe_supplies(fixture.organization_id, &[second.id, first.id])
+            .await
+            .unwrap();
+
+        assert_eq!(supplies[0].designation, "Corbeille");
+        assert_eq!(supplies[1].designation, "Ganivelle");
+        assert_eq!(supplies[1].datasheet_keys, ["daf/fiche.pdf"]);
+    }
+
+    #[tokio::test]
+    async fn a_daf_of_another_organization_gives_no_doe_supply() {
+        let fixture = fixture();
+        let source = filled_daf(&fixture);
+        let repository = repository_holding(&fixture, true, vec![], vec![source.clone()]);
+
+        let error = DafService::new(repository)
+            .doe_supplies(OrganizationId(Uuid::new_v4()), &[source.id])
             .await
             .unwrap_err();
 

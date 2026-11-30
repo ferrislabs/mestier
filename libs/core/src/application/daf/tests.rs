@@ -4,9 +4,9 @@ use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::{
-    CreateDafCommand, DafDesignation, DafId, DafNumber, DafStatus, DeleteDafCommand,
-    LibraryPhotoId, PlaceDafPhotoCommand, ProductId, ProjectId, UpdateDafCommand,
-    UpdateDafDossierCommand,
+    CopyDafsCommand, CreateDafCommand, DafAttachment, DafDesignation, DafId, DafNumber, DafStatus,
+    DeleteDafCommand, DraftDoeSuppliesFromDafsCommand, LibraryPhotoId, PlaceDafPhotoCommand,
+    ProductId, ProjectId, UpdateDafCommand, UpdateDafDossierCommand,
     application::{
         MestierFileStorageService, MestierUseCase, default_authorizer,
         test_support::{purge, scratch_pool},
@@ -516,4 +516,106 @@ async fn spec_daf_8_a_member_without_planning_manage_reads_but_cannot_write() {
         &[fixture.user_id, member_user],
     )
     .await;
+}
+
+async fn seed_project(pool: &PgPool, organization_id: OrganizationId, name: &str) -> ProjectId {
+    let project_id = generate_uuid_v7();
+    sqlx::query("INSERT INTO projects (id, org_id, name) VALUES ($1, $2, $3)")
+        .bind(project_id)
+        .bind(organization_id.0)
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+    ProjectId(project_id)
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_daf_is_copied_to_another_project_and_into_a_doe_supply() {
+    let pool = pool().await;
+    let usecase = usecase(&pool);
+    let fixture = seed_fixture(&pool).await;
+    let target_project = seed_project(&pool, fixture.organization_id, "La Malterie").await;
+    let created = usecase
+        .create_daf(create_command(&fixture, "Banc Athène"))
+        .await
+        .unwrap();
+    let mut filled = update_from(&created, 5);
+    filled.price_ref = Some("6.5.5".to_owned());
+    filled.specs = Some("Chêne, 2 m".to_owned());
+    filled.photo_key = Some("daf/photo".to_owned());
+    filled.attachments = vec![DafAttachment {
+        key: "daf/fiche.pdf".to_owned(),
+        name: "Fiche technique".to_owned(),
+    }];
+    filled.status = DafStatus::Accepted;
+    filled.review_note = Some("RAS".to_owned());
+    let source = usecase.update_daf(filled).await.unwrap();
+
+    let copies = usecase
+        .copy_dafs(CopyDafsCommand {
+            actor: authz::Subject::system(),
+            organization_id: fixture.organization_id,
+            project_id: target_project,
+            daf_ids: vec![source.id],
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(copies.len(), 1);
+    let stored = usecase
+        .get_daf(fixture.organization_id, copies[0].id)
+        .await
+        .unwrap();
+    assert_eq!(stored.project_id, target_project);
+    assert_eq!(stored.number.get(), 1);
+    assert_eq!(stored.designation, source.designation);
+    assert_eq!(stored.price_ref, source.price_ref);
+    assert_eq!(stored.specs, source.specs);
+    assert_eq!(stored.photo_key, source.photo_key);
+    assert_eq!(stored.attachments, source.attachments);
+    assert_eq!(stored.status, DafStatus::Pending);
+    assert_eq!(stored.review_note, None);
+    let (dossier, _) = usecase
+        .project_dafs(fixture.organization_id, target_project)
+        .await
+        .unwrap();
+    assert_eq!(dossier.title, "La Malterie");
+    assert!(dossier.updated_at.is_some());
+    let untouched = usecase
+        .get_daf(fixture.organization_id, source.id)
+        .await
+        .unwrap();
+    assert_eq!(untouched.status, DafStatus::Accepted);
+    assert_eq!(untouched.number.get(), 5);
+
+    let supplies = usecase
+        .draft_doe_supplies_from_dafs(DraftDoeSuppliesFromDafsCommand {
+            actor: authz::Subject::system(),
+            organization_id: fixture.organization_id,
+            daf_ids: vec![source.id],
+        })
+        .await
+        .unwrap();
+    assert_eq!(supplies.len(), 1);
+    assert_eq!(supplies[0].designation, "Banc Athène");
+    assert_eq!(supplies[0].dpgf_ref.as_deref(), Some("6.5.5"));
+    assert_eq!(supplies[0].photos[0].key, "daf/photo");
+    assert_eq!(supplies[0].datasheet_keys, ["daf/fiche.pdf"]);
+
+    let stranger = seed_fixture(&pool).await;
+    let err = usecase
+        .copy_dafs(CopyDafsCommand {
+            actor: authz::Subject::system(),
+            organization_id: stranger.organization_id,
+            project_id: stranger.project_id,
+            daf_ids: vec![source.id],
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(err, CoreError::NotFound), "{err:?}");
+
+    cleanup(&pool, stranger.organization_id, &[stranger.user_id]).await;
+    cleanup(&pool, fixture.organization_id, &[fixture.user_id]).await;
 }

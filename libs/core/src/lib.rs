@@ -336,8 +336,8 @@ pub use domain::{
     Daf, DafAttachment, DafDesignation, DafDossier, DafId, DafNumber, DafStatus, DafSummary,
     MAX_ATTACHMENTS as DAF_MAX_ATTACHMENTS, MAX_DAFS_PER_PROJECT,
     daf::commands::{
-        CreateDafCommand, DeleteDafCommand, PlaceDafPhotoCommand, UpdateDafCommand,
-        UpdateDafDossierCommand,
+        CopyDafsCommand, CreateDafCommand, DeleteDafCommand, DraftDoeSuppliesFromDafsCommand,
+        PlaceDafPhotoCommand, UpdateDafCommand, UpdateDafDossierCommand,
     },
     daf::ports::DafRenderer,
     daf::render::{DafDocument, DafSheet, DafSummaryPage, DafSummaryRow},
@@ -351,7 +351,8 @@ pub use domain::{
     Millimeters, Opacity, PartyRole, PhotosPerPage, ProjectDoeStyle, Revision, Rotation,
     StarterModel, SupplierSnapshot, SupplyPhotoColumns,
     doe::commands::{
-        CreateDoeCommand, DeleteDoeCommand, DraftSupplyFromProductCommand, UpdateDoeCommand,
+        CreateDoeCommand, DeleteDoeCommand, DraftSuppliesFromDoeCommand,
+        DraftSupplyFromProductCommand, UpdateDoeCommand,
     },
     doe::render::{
         BundledFile, DocumentStyle, DoeDocument, DoeRenderError, DoeRenderer, FileBundle,

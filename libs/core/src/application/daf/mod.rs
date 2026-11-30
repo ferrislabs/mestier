@@ -3,8 +3,9 @@ use common::CoreError;
 use mestier_macros::transactional;
 
 use crate::{
-    CreateDafCommand, Daf, DafDocument, DafDossier, DafId, DafSummary, DeleteDafCommand,
-    OrganizationId, PlaceDafPhotoCommand, ProjectId, UpdateDafCommand, UpdateDafDossierCommand,
+    CopyDafsCommand, CreateDafCommand, Daf, DafDocument, DafDossier, DafId, DafSummary,
+    DeleteDafCommand, DoeSupply, DraftDoeSuppliesFromDafsCommand, OrganizationId,
+    PlaceDafPhotoCommand, ProjectId, UpdateDafCommand, UpdateDafDossierCommand,
     application::{MestierAuthorizer, MestierFileStorageService, MestierUseCase, policy},
     domain::{
         daf::service::{DafLookups, DafService},
@@ -149,6 +150,55 @@ impl MestierUseCase {
                 &mut product_repository,
                 &mut supplier_repository,
             )
+            .await
+    }
+
+    #[transactional(daf, project, organization, customer, doe, member, role, authz)]
+    pub async fn copy_dafs(&self, command: CopyDafsCommand) -> Result<Vec<Daf>, CoreError> {
+        let mut project_repository = project_repository;
+        let mut organization_repository = organization_repository;
+        let mut customer_repository = customer_repository;
+        let mut doe_repository = doe_repository;
+        let mut member_repository = member_repository;
+        let mut role_repository = role_repository;
+        require_planning(
+            authz,
+            command.actor.clone(),
+            command.organization_id,
+            &mut member_repository,
+            &mut role_repository,
+        )
+        .await?;
+
+        let mut lookups = DafLookups {
+            projects: &mut project_repository,
+            organizations: &mut organization_repository,
+            customers: &mut customer_repository,
+            does: &mut doe_repository,
+        };
+        DafService::new(daf_repository)
+            .copy_into(command, &mut lookups)
+            .await
+    }
+
+    #[transactional(daf, member, role, authz)]
+    pub async fn draft_doe_supplies_from_dafs(
+        &self,
+        command: DraftDoeSuppliesFromDafsCommand,
+    ) -> Result<Vec<DoeSupply>, CoreError> {
+        let mut member_repository = member_repository;
+        let mut role_repository = role_repository;
+        require_planning(
+            authz,
+            command.actor.clone(),
+            command.organization_id,
+            &mut member_repository,
+            &mut role_repository,
+        )
+        .await?;
+
+        DafService::new(daf_repository)
+            .doe_supplies(command.organization_id, &command.daf_ids)
             .await
     }
 

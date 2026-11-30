@@ -35,6 +35,10 @@ const DELEGATED_ROUTES: &[(Method, &str)] = &[
         "/api/v1/organizations/{organization_id}/projects/{project_id}/dafs",
     ),
     (
+        Method::POST,
+        "/api/v1/organizations/{organization_id}/projects/{project_id}/dafs/copy",
+    ),
+    (
         Method::GET,
         "/api/v1/organizations/{organization_id}/projects/{project_id}/dafs/pdf",
     ),
@@ -66,6 +70,14 @@ const DELEGATED_ROUTES: &[(Method, &str)] = &[
     (
         Method::POST,
         "/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft",
+    ),
+    (
+        Method::POST,
+        "/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-doe",
+    ),
+    (
+        Method::POST,
+        "/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-dafs",
     ),
     (
         Method::GET,
@@ -194,6 +206,7 @@ mod tests {
         for (method, path) in [
             (Method::GET, "/projects/{project_id}/dafs"),
             (Method::POST, "/projects/{project_id}/dafs"),
+            (Method::POST, "/projects/{project_id}/dafs/copy"),
             (Method::PUT, "/projects/{project_id}/daf-dossier"),
             (Method::GET, "/projects/{project_id}/dafs/pdf"),
             (Method::GET, "/dafs/{daf_id}"),
@@ -210,6 +223,21 @@ mod tests {
             &Method::DELETE,
             &format!("{ORG}/dafs/{{daf_id}}")
         ));
+    }
+
+    #[test]
+    fn the_assistant_copies_supplies_from_a_doe_or_from_dafs() {
+        for path in ["draft-from-doe", "draft-from-dafs"] {
+            assert!(
+                delegated_route_allowed(
+                    &Method::POST,
+                    &format!(
+                        "/api/v1/organizations/{{organization_id}}/does/{{doe_id}}/supplies/{path}"
+                    )
+                ),
+                "{path}"
+            );
+        }
     }
 
     #[test]

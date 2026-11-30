@@ -10,12 +10,12 @@
 use std::{fmt::Display, str::FromStr};
 
 use chrono::{DateTime, NaiveDate, Utc};
-use common::CoreError;
+use common::{CoreError, generate_uuid_v7};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{OrganizationId, ProductId, ProjectId, SupplierSnapshot};
+use crate::{DoeFile, DoeSupply, OrganizationId, ProductId, ProjectId, SupplierSnapshot};
 
 pub mod commands;
 pub mod document;
@@ -231,6 +231,36 @@ pub struct Daf {
     pub updated_at: DateTime<Utc>,
 }
 
+impl Daf {
+    pub fn to_doe_supply(&self) -> DoeSupply {
+        DoeSupply {
+            id: generate_uuid_v7(),
+            source_product_id: self.source_product_id,
+            title: None,
+            designation: self.designation.as_str().to_owned(),
+            dpgf_ref: self.price_ref.clone(),
+            destination: None,
+            supplier: self.supplier.clone(),
+            maker: None,
+            specs: self.specs.clone(),
+            photos: self
+                .photo_key
+                .iter()
+                .map(|key| DoeFile {
+                    key: key.clone(),
+                    caption: None,
+                })
+                .collect(),
+            photo_columns: Default::default(),
+            datasheet_keys: self
+                .attachments
+                .iter()
+                .map(|attachment| attachment.key.clone())
+                .collect(),
+        }
+    }
+}
+
 /// A DAF as the summary lists it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DafSummary {
@@ -291,6 +321,69 @@ mod tests {
                 .as_str(),
             "Ganivelle"
         );
+    }
+
+    #[test]
+    fn a_daf_becomes_a_doe_supply_with_its_files() {
+        let now = Utc::now();
+        let daf = Daf {
+            id: DafId(Uuid::new_v4()),
+            organization_id: OrganizationId(Uuid::new_v4()),
+            project_id: ProjectId(Uuid::new_v4()),
+            number: DafNumber::try_from(5).unwrap(),
+            designation: DafDesignation::try_from("Banc Athène".to_owned()).unwrap(),
+            price_ref: Some("6.5.5".to_owned()),
+            source_product_id: Some(ProductId(Uuid::new_v4())),
+            supplier: Some(SupplierSnapshot {
+                name: "KOMPAN".to_owned(),
+                address: Some("Dammarie".to_owned()),
+                phone: None,
+                email: None,
+            }),
+            installer: Some("Treyve Paysages".to_owned()),
+            specs: Some("Chêne, 2 m".to_owned()),
+            observations: Some("Garantie 10 ans".to_owned()),
+            photo_key: Some("daf/photo".to_owned()),
+            attachments: vec![
+                DafAttachment {
+                    key: "daf/fiche.pdf".to_owned(),
+                    name: "Fiche technique".to_owned(),
+                },
+                DafAttachment {
+                    key: "daf/notice.pdf".to_owned(),
+                    name: "Notice".to_owned(),
+                },
+            ],
+            project_owner: None,
+            project_manager: None,
+            status: DafStatus::Accepted,
+            sent_on: None,
+            issued_on: now.date_naive(),
+            returned_on: None,
+            review_note: None,
+            created_at: now,
+            updated_at: now,
+        };
+
+        let supply = daf.to_doe_supply();
+
+        assert_ne!(supply.id, daf.id.0);
+        assert_eq!(supply.source_product_id, daf.source_product_id);
+        assert_eq!(supply.designation, "Banc Athène");
+        assert_eq!(supply.dpgf_ref.as_deref(), Some("6.5.5"));
+        assert_eq!(supply.supplier, daf.supplier);
+        assert_eq!(supply.specs.as_deref(), Some("Chêne, 2 m"));
+        assert_eq!(
+            supply.photos,
+            vec![DoeFile {
+                key: "daf/photo".to_owned(),
+                caption: None,
+            }]
+        );
+        assert_eq!(supply.datasheet_keys, ["daf/fiche.pdf", "daf/notice.pdf"]);
+        assert_eq!(supply.title, None);
+        assert_eq!(supply.destination, None);
+        assert_eq!(supply.maker, None);
     }
 
     #[test]

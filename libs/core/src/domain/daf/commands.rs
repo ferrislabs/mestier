@@ -71,3 +71,18 @@ pub struct PlaceDafPhotoCommand {
     pub id: DafId,
     pub photo_id: LibraryPhotoId,
 }
+
+#[derive(Debug, Clone)]
+pub struct CopyDafsCommand {
+    pub actor: authz::Subject,
+    pub organization_id: OrganizationId,
+    pub project_id: ProjectId,
+    pub daf_ids: Vec<DafId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DraftDoeSuppliesFromDafsCommand {
+    pub actor: authz::Subject,
+    pub organization_id: OrganizationId,
+    pub daf_ids: Vec<DafId>,
+}
