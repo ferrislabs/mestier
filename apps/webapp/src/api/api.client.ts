@@ -486,6 +486,8 @@ export namespace Schemas {
   };
   export type ContractType = "CDI" | "CDD" | "APPRENTICESHIP" | "INTERIM" | "MANAGER";
   export type CopiedPhotoResponse = { key: string };
+  export type DafId = string;
+  export type CopyDafsRequest = { daf_ids: Array<DafId> };
   export type CorrectEmployeeCostBasisRequest = {
     effective_from: string;
     effective_to?: (string | null) | undefined;
@@ -1143,7 +1145,6 @@ export namespace Schemas {
     title: string;
     updated_at?: (string | null) | undefined;
   };
-  export type DafId = string;
   export type DafStatus = "pending" | "accepted" | "rejected_with_comments" | "rejected";
   export type SupplierSnapshot = {
     address?: (string | null) | undefined;
@@ -1347,6 +1348,8 @@ export namespace Schemas {
     title: string;
     updated_at: string;
   };
+  export type DraftSuppliesFromDafsRequest = { daf_ids: Array<DafId> };
+  export type DraftSuppliesFromDoeRequest = { source_doe_id: DoeId; supply_ids: Array<string> };
   export type DraftSupplyRequest = { product_id: ProductId };
   export type OperationRefDto = { collection_id: string; operation_id: string };
   export type PlacedConnectorDto = {
@@ -8760,6 +8763,72 @@ export namespace Endpoints {
       404: unknown;
     };
   };
+  export type post_DraftDoeSuppliesFromDafs = {
+    method: "POST";
+    path: "/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-dafs";
+    requestFormat: "json";
+    parameters: {
+      path: { organization_id: string; doe_id: string };
+
+      body: Schemas.DraftSuppliesFromDafsRequest;
+    };
+    responses: {
+      200: {
+        data: Array<{
+          datasheet_keys: Array<string>;
+          designation: string;
+          destination?: (string | null) | undefined;
+          dpgf_ref?: (string | null) | undefined;
+          id: string;
+          maker?: (string | null) | undefined;
+          photo_columns?: Schemas.SupplyPhotoColumns | undefined;
+          photos: Array<Schemas.DoeFile>;
+          source_product_id?: (null | Schemas.ProductId) | undefined;
+          specs?: (string | null) | undefined;
+          supplier?: (null | Schemas.SupplierSnapshot) | undefined;
+          title?: (string | null) | undefined;
+        }>;
+        pagination?: (null | Schemas.PaginationMetadata) | undefined;
+      };
+      401: unknown;
+      403: unknown;
+      404: unknown;
+      409: unknown;
+    };
+  };
+  export type post_DraftDoeSuppliesFromDoe = {
+    method: "POST";
+    path: "/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-doe";
+    requestFormat: "json";
+    parameters: {
+      path: { organization_id: string; doe_id: string };
+
+      body: Schemas.DraftSuppliesFromDoeRequest;
+    };
+    responses: {
+      200: {
+        data: Array<{
+          datasheet_keys: Array<string>;
+          designation: string;
+          destination?: (string | null) | undefined;
+          dpgf_ref?: (string | null) | undefined;
+          id: string;
+          maker?: (string | null) | undefined;
+          photo_columns?: Schemas.SupplyPhotoColumns | undefined;
+          photos: Array<Schemas.DoeFile>;
+          source_product_id?: (null | Schemas.ProductId) | undefined;
+          specs?: (string | null) | undefined;
+          supplier?: (null | Schemas.SupplierSnapshot) | undefined;
+          title?: (string | null) | undefined;
+        }>;
+        pagination?: (null | Schemas.PaginationMetadata) | undefined;
+      };
+      401: unknown;
+      403: unknown;
+      404: unknown;
+      409: unknown;
+    };
+  };
   export type get_ListEmployeeProfiles = {
     method: "GET";
     path: "/api/v1/organizations/{organization_id}/employee-profiles";
@@ -12616,6 +12685,48 @@ export namespace Endpoints {
           supplier?: (null | Schemas.SupplierSnapshot) | undefined;
           updated_at: string;
         };
+        pagination?: (null | Schemas.PaginationMetadata) | undefined;
+      };
+      401: unknown;
+      403: unknown;
+      404: unknown;
+      409: unknown;
+    };
+  };
+  export type post_CopyDafs = {
+    method: "POST";
+    path: "/api/v1/organizations/{organization_id}/projects/{project_id}/dafs/copy";
+    requestFormat: "json";
+    parameters: {
+      path: { organization_id: string; project_id: string };
+
+      body: Schemas.CopyDafsRequest;
+    };
+    responses: {
+      201: {
+        data: Array<{
+          attachments: Array<Schemas.DafAttachment>;
+          created_at: string;
+          designation: string;
+          id: Schemas.DafId;
+          installer?: (string | null) | undefined;
+          issued_on: string;
+          number: number;
+          observations?: (string | null) | undefined;
+          photo_key?: (string | null) | undefined;
+          price_ref?: (string | null) | undefined;
+          project_id: Schemas.ProjectId;
+          project_manager?: (string | null) | undefined;
+          project_owner?: (string | null) | undefined;
+          returned_on?: (string | null) | undefined;
+          review_note?: (string | null) | undefined;
+          sent_on?: (string | null) | undefined;
+          source_product_id?: (null | Schemas.ProductId) | undefined;
+          specs?: (string | null) | undefined;
+          status: Schemas.DafStatus;
+          supplier?: (null | Schemas.SupplierSnapshot) | undefined;
+          updated_at: string;
+        }>;
         pagination?: (null | Schemas.PaginationMetadata) | undefined;
       };
       401: unknown;
@@ -16505,6 +16616,8 @@ export type EndpointByMethod = {
     "/api/v1/organizations/{organization_id}/doe-style/preview/pages": Endpoints.post_PreviewDoeStylePages;
     "/api/v1/organizations/{organization_id}/does/{doe_id}/photos/place": Endpoints.post_PlaceLibraryPhotosInDoe;
     "/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft": Endpoints.post_DraftDoeSupply;
+    "/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-dafs": Endpoints.post_DraftDoeSuppliesFromDafs;
+    "/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-doe": Endpoints.post_DraftDoeSuppliesFromDoe;
     "/api/v1/organizations/{organization_id}/equipment": Endpoints.post_CreateEquipment;
     "/api/v1/organizations/{organization_id}/expense-categories": Endpoints.post_CreateExpenseCategory;
     "/api/v1/organizations/{organization_id}/expenses": Endpoints.post_CreateExpense;
@@ -16562,6 +16675,7 @@ export type EndpointByMethod = {
     "/api/v1/organizations/{organization_id}/projects": Endpoints.post_CreateProject;
     "/api/v1/organizations/{organization_id}/projects/{project_id}/channel": Endpoints.post_CreateProjectChannel;
     "/api/v1/organizations/{organization_id}/projects/{project_id}/dafs": Endpoints.post_CreateDaf;
+    "/api/v1/organizations/{organization_id}/projects/{project_id}/dafs/copy": Endpoints.post_CopyDafs;
     "/api/v1/organizations/{organization_id}/projects/{project_id}/doe": Endpoints.post_CreateDoe;
     "/api/v1/organizations/{organization_id}/projects/{project_id}/restore": Endpoints.post_RestoreProject;
     "/api/v1/organizations/{organization_id}/quotes": Endpoints.post_CreateQuote;

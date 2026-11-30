@@ -62,7 +62,7 @@ complet (le sommaire puis toutes les DAF).
 - Signature et remplissage des visas, envoi par e-mail à la MOE, historique des statuts.
 - Aperçu SVG en direct dans l'éditeur. Le PDF s'ouvre dans un nouvel onglet.
 - Export Word, archivage des PDF générés.
-- Lien entre une DAF et une fourniture du DOE.
+- Lien vivant entre une DAF et une fourniture du DOE. Depuis le 2026-11-30 une DAF se copie en fourniture de DOE (voir « Copies »), mais les deux fiches restent indépendantes ensuite.
 - Événements de domaine : le DOE n'en émet pas, la DAF non plus en v1.
 
 ## Design
@@ -136,6 +136,38 @@ sauf `DELETE`.
 **Front** (`apps/webapp/src/pages/daf/{feature,ui}`)
 - Projet : un onglet « DAF » à côté de « DOE » (route `/projet/$projectId/daf`). Il affiche l'en-tête du dossier (modifiable), le sommaire sous forme de tableau avec un badge de statut, « Nouvelle DAF » (désignation, ou choix d'un produit du catalogue), « PDF du dossier ».
 - Éditeur `/projet/$projectId/daf/$dafId` : formulaire TanStack Form avec tous les champs, le statut et les dates de suivi. Image : `FileDropZone` et le sélecteur de photothèque du DOE, réutilisés. Pièces jointes : dépôt de fichiers. Boutons « PDF » et « Supprimer ».
+
+## Copies (2026-11-30)
+
+Besoin Treyve : les mêmes fournitures reviennent d'un chantier à l'autre, et l'IA ne
+pouvait pas déplacer les fichiers (elle n'a que leur clé de stockage).
+
+Les fichiers d'une DAF ou d'un DOE ne sont jamais supprimés du stockage. Une copie
+réutilise donc les mêmes clés : rien n'est dupliqué ni téléversé.
+
+| Méthode | Chemin | Droit | Réponse |
+|---|---|---|---|
+| POST | `/projects/{project_id}/dafs/copy` `{ daf_ids }` | planning.manage | `[Daf]` (201), numérotées à la suite |
+| POST | `/does/{doe_id}/supplies/draft-from-doe` `{ source_doe_id, supply_ids }` | planning.manage | `[DoeSupply]` non enregistrées |
+| POST | `/does/{doe_id}/supplies/draft-from-dafs` `{ daf_ids }` | planning.manage | `[DoeSupply]` non enregistrées |
+
+- **DAF vers un autre projet** : la fiche est reprise en entier (désignation, N° prix,
+  fournisseur, pose, caractéristiques, observations, image, pièces jointes). Le suivi
+  repart de zéro : statut « en attente », dates d'envoi et de retour vidées, observation
+  de retour vidée, diffusion à aujourd'hui. La MOA et la MOE propres à la DAF sont
+  vidées pour que celles du dossier cible s'impriment.
+- **DAF vers fourniture de DOE** : désignation, N° prix en référence DPGF, fournisseur,
+  caractéristiques, image en première photo, pièces jointes en fiches techniques.
+  « Assemblage et pose » et « Observations » ne sont pas repris (pas de champ
+  équivalent), le fabricant reste vide.
+- **Fourniture d'un DOE vers un autre** : copie complète, DPGF et destination compris.
+- Les sources viennent de n'importe quel projet de l'organisation. Une source d'une
+  autre organisation est introuvable (404). Au plus 100 éléments par appel pour les
+  fournitures ; la limite de 200 DAF par projet s'applique à la copie.
+- Les trois routes sont dans la liste blanche des tokens délégués. Outils MCP :
+  `copy_dafs`, `copy_doe_supplies`, `add_doe_supplies_from_dafs`, domaine `doe`.
+- Front : « Copier d'un autre projet » dans l'onglet DAF ; menu « Reprendre » (d'un
+  autre DOE, des DAF) dans un thème de fournitures du DOE.
 
 ## Frozen contracts
 

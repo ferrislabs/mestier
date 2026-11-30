@@ -581,6 +581,31 @@ async fn fake_api(State(fake): State<Fake>, request: Request) -> Response {
             let sent: Value = serde_json::from_slice(&bytes).unwrap();
             Json(json!({"data": sent})).into_response()
         }
+        (&Method::POST, p)
+            if p == format!("organizations/{ORG_A}/does/{DOE}/supplies/draft-from-doe") =>
+        {
+            Json(json!({"data": [
+                {"id": "c1000000-0000-4000-8000-000000000000", "designation": "Érable", "dpgf_ref": "4.2",
+                 "photos": [{"key": "doe/sp.jpg", "caption": "a"}], "datasheet_keys": ["doe/ds.pdf"]},
+                {"id": "c2000000-0000-4000-8000-000000000000", "designation": "Tilleul", "dpgf_ref": null,
+                 "photos": [], "datasheet_keys": []}
+            ]}))
+            .into_response()
+        }
+        (&Method::POST, p)
+            if p == format!("organizations/{ORG_A}/does/{DOE}/supplies/draft-from-dafs") =>
+        {
+            Json(json!({"data": [
+                {"id": "c3000000-0000-4000-8000-000000000000", "designation": "Banc Athène", "dpgf_ref": "6.5.5",
+                 "photos": [{"key": "daf/photo.jpg", "caption": null}], "datasheet_keys": ["daf/fiche.pdf"]}
+            ]}))
+            .into_response()
+        }
+        (&Method::POST, p) if p == format!("organizations/{ORG_A}/projects/{PROJECT}/dafs/copy") => (
+            StatusCode::CREATED,
+            Json(json!({"data": [{"id": "c4000000-0000-4000-8000-000000000000", "number": 4, "designation": "Banc Athène", "status": "pending"}]})),
+        )
+            .into_response(),
         (&Method::GET, p) if p == format!("organizations/{ORG_A}/does/{DOE}/pdf") => (
             [(header::CONTENT_TYPE, "application/pdf")],
             b"%PDF-1.4 fake".to_vec(),
@@ -1047,6 +1072,129 @@ async fn adding_a_supply_appends_to_the_section_and_puts_the_whole_doe() {
     assert_eq!(supplies[1]["dpgf_ref"], "1.2");
     assert_eq!(supplies[1]["destination"], "Parvis");
     assert_eq!(sections[1]["content"]["photos"], json!([]));
+}
+
+#[tokio::test]
+async fn supplies_of_another_doe_are_copied_with_their_files() {
+    let (mcp, fake) = start().await;
+    let result = call(
+        &mcp,
+        "solo",
+        "copy_doe_supplies",
+        json!({"doe_id": DOE, "section_title": "mobilier", "source_doe_id": RICH, "supply_ids": [SUPPLY, PRODUCT]}),
+    )
+    .await;
+    assert_ne!(result["isError"], json!(true), "{result}");
+    let seen = fake.seen();
+    let draft = seen
+        .iter()
+        .find(|s| s.path.ends_with("supplies/draft-from-doe"))
+        .unwrap();
+    assert_eq!(draft.method, "POST");
+    assert_eq!(
+        draft.body,
+        json!({"source_doe_id": RICH, "supply_ids": [SUPPLY, PRODUCT]})
+    );
+    let put = seen.iter().find(|s| s.method == "PUT").unwrap();
+    assert!(put.path.ends_with(&format!("does/{DOE}")));
+    let supplies = put.body["sections"][0]["content"]["supplies"]
+        .as_array()
+        .unwrap();
+    assert_eq!(supplies.len(), 3);
+    assert_eq!(supplies[0]["designation"], "Banc");
+    assert_eq!(supplies[1]["designation"], "Érable");
+    assert_eq!(supplies[1]["dpgf_ref"], "4.2");
+    assert_eq!(supplies[1]["photos"][0]["key"], "doe/sp.jpg");
+    assert_eq!(supplies[1]["datasheet_keys"], json!(["doe/ds.pdf"]));
+    assert_eq!(supplies[2]["designation"], "Tilleul");
+}
+
+#[tokio::test]
+async fn dafs_become_supplies_of_a_doe() {
+    let (mcp, fake) = start().await;
+    let result = call(
+        &mcp,
+        "solo",
+        "add_doe_supplies_from_dafs",
+        json!({"doe_id": DOE, "section_id": SUPPLIES_SECTION, "daf_ids": [CONTRACT]}),
+    )
+    .await;
+    assert_ne!(result["isError"], json!(true), "{result}");
+    let seen = fake.seen();
+    let draft = seen
+        .iter()
+        .find(|s| s.path.ends_with("supplies/draft-from-dafs"))
+        .unwrap();
+    assert_eq!(draft.body, json!({"daf_ids": [CONTRACT]}));
+    let put = seen.iter().find(|s| s.method == "PUT").unwrap();
+    let supplies = put.body["sections"][0]["content"]["supplies"]
+        .as_array()
+        .unwrap();
+    assert_eq!(supplies.len(), 2);
+    assert_eq!(supplies[1]["designation"], "Banc Athène");
+    assert_eq!(supplies[1]["dpgf_ref"], "6.5.5");
+    assert_eq!(supplies[1]["photos"][0]["key"], "daf/photo.jpg");
+    assert_eq!(supplies[1]["datasheet_keys"], json!(["daf/fiche.pdf"]));
+}
+
+#[tokio::test]
+async fn copied_supplies_never_land_in_a_photos_section() {
+    let (mcp, fake) = start().await;
+    let result = call(
+        &mcp,
+        "solo",
+        "add_doe_supplies_from_dafs",
+        json!({"doe_id": DOE, "section_id": PHOTOS_SECTION, "daf_ids": [CONTRACT]}),
+    )
+    .await;
+    assert_eq!(result["isError"], json!(true));
+    assert!(fake.seen().iter().all(|s| s.method != "PUT"));
+}
+
+#[tokio::test]
+async fn dafs_are_copied_into_another_project() {
+    let (mcp, fake) = start().await;
+    let result = call(
+        &mcp,
+        "solo",
+        "copy_dafs",
+        json!({"project_id": PROJECT, "daf_ids": [CONTRACT, SITE]}),
+    )
+    .await;
+    assert_ne!(result["isError"], json!(true), "{result}");
+    let copied: Value = serde_json::from_str(&text(&result)).unwrap();
+    assert_eq!(copied[0]["number"], 4);
+    let post = fake
+        .seen()
+        .into_iter()
+        .find(|s| s.path.ends_with("dafs/copy"))
+        .unwrap();
+    assert_eq!(post.method, "POST");
+    assert_eq!(post.body, json!({"daf_ids": [CONTRACT, SITE]}));
+}
+
+#[tokio::test]
+async fn a_copy_without_any_id_calls_nothing() {
+    let (mcp, fake) = start().await;
+    for (tool, arguments) in [
+        ("copy_dafs", json!({"project_id": PROJECT, "daf_ids": []})),
+        (
+            "add_doe_supplies_from_dafs",
+            json!({"doe_id": DOE, "daf_ids": []}),
+        ),
+        (
+            "copy_doe_supplies",
+            json!({"doe_id": DOE, "source_doe_id": RICH, "supply_ids": []}),
+        ),
+    ] {
+        let result = call(&mcp, "solo", tool, arguments).await;
+        assert_eq!(result["isError"], json!(true), "{tool}");
+    }
+    assert!(
+        fake.seen()
+            .iter()
+            .all(|s| s.method != "POST" && s.method != "PUT")
+    );
 }
 
 #[tokio::test]

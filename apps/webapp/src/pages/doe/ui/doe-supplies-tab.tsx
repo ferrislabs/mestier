@@ -1,6 +1,7 @@
 import {
 	ArrowDown,
 	ArrowUp,
+	ChevronDown,
 	FileText,
 	ImageIcon,
 	Library,
@@ -12,6 +13,12 @@ import { useState } from 'react'
 import { ConfirmDialog } from '#/components/confirm-dialog'
 import { RequirePermission } from '#/components/require-permission'
 import { Button } from '#/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu'
 import {
 	Select,
 	SelectContent,
@@ -36,6 +43,8 @@ interface DoeSuppliesTabProps {
 	supplies: DoeSupply[]
 	onMakerLabelChange: (label: MakerLabel) => void
 	onPickFromCatalog: () => void
+	onImportFromDoe: () => void
+	onImportFromDafs: () => void
 	onCreate: () => void
 	onEdit: (supply: DoeSupply) => void
 	onMove: (index: number, delta: -1 | 1) => void
@@ -53,6 +62,8 @@ export function DoeSuppliesTab({
 	supplies,
 	onMakerLabelChange,
 	onPickFromCatalog,
+	onImportFromDoe,
+	onImportFromDafs,
 	onCreate,
 	onEdit,
 	onMove,
@@ -95,6 +106,22 @@ export function DoeSuppliesTab({
 						<Library aria-hidden />
 						Piocher dans le catalogue
 					</Button>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button type="button" variant="outline" size="sm">
+								Reprendre
+								<ChevronDown aria-hidden />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							<DropdownMenuItem onSelect={onImportFromDoe}>
+								D’un autre DOE
+							</DropdownMenuItem>
+							<DropdownMenuItem onSelect={onImportFromDafs}>
+								Des DAF
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
 					<Button type="button" size="sm" onClick={onCreate}>
 						<Plus aria-hidden />
 						Nouvelle fourniture

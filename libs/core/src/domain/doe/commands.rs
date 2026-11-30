@@ -1,4 +1,5 @@
 use chrono::{DateTime, NaiveDate, Utc};
+use uuid::Uuid;
 
 use crate::{
     DoeId, DoeModelId, OrganizationId, ProductId, ProjectId,
@@ -47,4 +48,12 @@ pub struct DraftSupplyFromProductCommand {
     pub actor: authz::Subject,
     pub doe_id: DoeId,
     pub product_id: ProductId,
+}
+
+#[derive(Debug, Clone)]
+pub struct DraftSuppliesFromDoeCommand {
+    pub actor: authz::Subject,
+    pub doe_id: DoeId,
+    pub source_doe_id: DoeId,
+    pub supply_ids: Vec<Uuid>,
 }

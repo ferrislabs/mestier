@@ -117,6 +117,9 @@ Politique Cerbos v1 : tout outil `read` autorisé avec le scope `mestier.read` ;
 | `update_daf_dossier` | write | doe | `GET /projects/{id}/dafs` puis `PUT /projects/{id}/daf-dossier` |
 | `place_daf_photo` | write | doe | `POST /dafs/{id}/photo/place` (photo de la photothèque, copiée) |
 | `export_daf_pdf` | read | doe | `GET /dafs/{id}/pdf` ou `GET /projects/{id}/dafs/pdf`, comme `export_doe_pdf` |
+| `copy_dafs` | write | doe | `POST /projects/{id}/dafs/copy` (DAF de n'importe quel projet, numéros suivants, suivi remis à zéro) |
+| `copy_doe_supplies` | write | doe | `POST /does/{id}/supplies/draft-from-doe` puis `PUT /does/{id}` (fournitures d'un autre DOE, avec leurs fichiers) |
+| `add_doe_supplies_from_dafs` | write | doe | `POST /does/{id}/supplies/draft-from-dafs` puis `PUT /does/{id}` (une fourniture par DAF) |
 | `search_photo_library` | read | doe | `GET /photo-library/photos` puis `GET /photo-library/photos/{id}/thumbnail` : texte JSON `{photos, page, total}` suivi d'une image JPEG par photo, dans l'ordre (`limit` 8 par défaut, 12 au plus avec miniatures, 50 sans ; `include_thumbnails=false` ne renvoie aucune image) |
 | `tag_library_photos` | write | doe | `GET` puis `PATCH /photo-library/photos/{id}` par élément (50 au plus) : légende, étiquettes ajoutées ou retirées (20 au plus) ; un échec n'arrête pas les autres, `{results:[{photo_id, status, error?}]}` |
 | `place_doe_files` | write | doe | `POST /does/{id}/photos/place` (50 placements au plus ; `target` : `section`, `supply`, `cover`) : copie les photos de la photothèque dans le DOE, `{doe, results}` ; aucun outil ne supprime ni ne téléverse dans la photothèque |

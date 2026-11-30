@@ -21,7 +21,10 @@ use crate::{
     },
     files::{FileFetcher, FileParam, Source, Target},
     maintenance::ContractDraft,
-    session::{FileRequest, HeaderPatch, ManualSupply, Paging, PdfOutcome, Session, SupplyRequest},
+    session::{
+        DafSupplies, FileRequest, HeaderPatch, ManualSupply, Paging, PdfOutcome, Session,
+        SupplyCopy, SupplyRequest,
+    },
 };
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -147,6 +150,54 @@ pub struct AddSupplyArgs {
     pub dpgf_ref: Option<String>,
     #[schemars(description = "Where the supply is used, for example the area of the site.")]
     pub destination: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct CopySuppliesArgs {
+    #[schemars(
+        description = "Slug of the organization. Optional when the user belongs to exactly one organization; see list_organizations."
+    )]
+    pub organization: Option<String>,
+    #[schemars(description = "UUID of the DOE that receives the copies.")]
+    pub doe_id: String,
+    #[schemars(
+        description = "Id of the target supplies section of the receiving DOE (see get_doe). Takes precedence over section_title."
+    )]
+    pub section_id: Option<String>,
+    #[schemars(
+        description = "Title of the target supplies section, case-insensitive. Optional when the receiving DOE has a single supplies section."
+    )]
+    pub section_title: Option<String>,
+    #[schemars(description = "UUID of the DOE the supplies are copied from.")]
+    pub source_doe_id: String,
+    #[schemars(
+        description = "Ids of the supplies to copy (see get_doe on the source DOE), 1 to 100. Appended in this order."
+    )]
+    pub supply_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct AddSuppliesFromDafsArgs {
+    #[schemars(
+        description = "Slug of the organization. Optional when the user belongs to exactly one organization; see list_organizations."
+    )]
+    pub organization: Option<String>,
+    #[schemars(description = "UUID of the DOE that receives the supplies.")]
+    pub doe_id: String,
+    #[schemars(
+        description = "Id of the target supplies section of the DOE (see get_doe). Takes precedence over section_title."
+    )]
+    pub section_id: Option<String>,
+    #[schemars(
+        description = "Title of the target supplies section, case-insensitive. Optional when the DOE has a single supplies section."
+    )]
+    pub section_title: Option<String>,
+    #[schemars(
+        description = "UUIDs of the DAF to turn into supplies (see list_dafs), from any project of the organization, 1 to 100. Appended in this order."
+    )]
+    pub daf_ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -911,6 +962,75 @@ impl MestierTools {
                             product_id: &args.product_id,
                             dpgf_ref: args.dpgf_ref.as_deref(),
                             destination: args.destination.as_deref(),
+                        },
+                    )
+                    .await?;
+                Ok(json_result(&data))
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Copy supplies from another DOE of the organization into a supplies section of this DOE, with their photos and datasheets: the stored files are reused, nothing is uploaded. Every field is kept, DPGF line and destination included; change them afterwards with update_doe_supply. Use this to reuse technical sheets from a reference DOE or a past job. The source DOE is not modified. Returns the updated DOE."
+    )]
+    #[tracing::instrument(name = "mcp.tool", skip_all, fields(tool = "copy_doe_supplies"))]
+    async fn copy_doe_supplies(
+        &self,
+        Parameters(args): Parameters<CopySuppliesArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> CallToolResult {
+        let s = match self.session(&parts, "copy_doe_supplies") {
+            Ok(s) => s,
+            Err(refusal) => return refusal,
+        };
+        finish(
+            async {
+                let data = s
+                    .copy_supplies(
+                        args.organization.as_deref(),
+                        SupplyCopy {
+                            doe_id: &args.doe_id,
+                            section_id: args.section_id.as_deref(),
+                            section_title: args.section_title.as_deref(),
+                            source_doe_id: &args.source_doe_id,
+                            supply_ids: &args.supply_ids,
+                        },
+                    )
+                    .await?;
+                Ok(json_result(&data))
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Add supplies to a DOE from DAF (demandes d'agrement de fourniture) of any project of the organization. Each DAF becomes one supply: designation, price reference as DPGF line, supplier, characteristics, image as photo and attachments as datasheets (the stored files are reused, nothing is uploaded). The installer and the observations of the DAF are not carried over, and the manufacturer stays empty: set it with update_doe_supply. The DAF are not modified. Returns the updated DOE."
+    )]
+    #[tracing::instrument(
+        name = "mcp.tool",
+        skip_all,
+        fields(tool = "add_doe_supplies_from_dafs")
+    )]
+    async fn add_doe_supplies_from_dafs(
+        &self,
+        Parameters(args): Parameters<AddSuppliesFromDafsArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> CallToolResult {
+        let s = match self.session(&parts, "add_doe_supplies_from_dafs") {
+            Ok(s) => s,
+            Err(refusal) => return refusal,
+        };
+        finish(
+            async {
+                let data = s
+                    .add_supplies_from_dafs(
+                        args.organization.as_deref(),
+                        DafSupplies {
+                            doe_id: &args.doe_id,
+                            section_id: args.section_id.as_deref(),
+                            section_title: args.section_title.as_deref(),
+                            daf_ids: &args.daf_ids,
                         },
                     )
                     .await?;

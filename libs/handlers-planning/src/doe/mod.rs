@@ -13,6 +13,8 @@ use crate::require_org_membership;
 pub mod create;
 pub mod delete;
 pub mod docx;
+pub mod draft_from_dafs;
+pub mod draft_from_doe;
 pub mod draft_supply;
 pub mod get_one;
 pub mod get_project;
@@ -30,6 +32,8 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         .typed_put(update::handler)
         .typed_delete(delete::handler)
         .typed_post(draft_supply::handler)
+        .typed_post(draft_from_doe::handler)
+        .typed_post(draft_from_dafs::handler)
         .typed_get(pdf::handler)
         .typed_get(docx::handler)
 }
@@ -57,6 +61,20 @@ pub struct DoePath {
 #[derive(TypedPath, Deserialize)]
 #[typed_path("/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft")]
 pub struct DoeDraftSupplyPath {
+    pub organization_id: OrganizationId,
+    pub doe_id: DoeId,
+}
+
+#[derive(TypedPath, Deserialize)]
+#[typed_path("/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-doe")]
+pub struct DoeDraftFromDoePath {
+    pub organization_id: OrganizationId,
+    pub doe_id: DoeId,
+}
+
+#[derive(TypedPath, Deserialize)]
+#[typed_path("/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-dafs")]
+pub struct DoeDraftFromDafsPath {
     pub organization_id: OrganizationId,
     pub doe_id: DoeId,
 }

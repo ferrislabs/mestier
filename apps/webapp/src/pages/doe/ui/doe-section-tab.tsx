@@ -15,6 +15,7 @@ export interface SectionActions {
 	onPickPhotosFromLibrary: (sectionId: string) => void
 	onMakerLabelChange: (sectionId: string, label: MakerLabel) => void
 	onPickFromCatalog: (sectionId: string) => void
+	onImportSupplies: (sectionId: string, source: 'doe' | 'daf') => void
 	onCreateSupply: (sectionId: string) => void
 	onEditSupply: (sectionId: string, supply: DoeSupply) => void
 	onMoveSupply: (sectionId: string, index: number, delta: -1 | 1) => void
@@ -81,6 +82,8 @@ export function DoeSectionTab({
 						actions.onMakerLabelChange(section.id, label)
 					}
 					onPickFromCatalog={() => actions.onPickFromCatalog(section.id)}
+					onImportFromDoe={() => actions.onImportSupplies(section.id, 'doe')}
+					onImportFromDafs={() => actions.onImportSupplies(section.id, 'daf')}
 					onCreate={() => actions.onCreateSupply(section.id)}
 					onEdit={(supply) => actions.onEditSupply(section.id, supply)}
 					onMove={(index, delta) =>

@@ -8,6 +8,10 @@ const PROJECT_DOE_PATH =
 const DOE_PATH = '/api/v1/organizations/{organization_id}/does/{doe_id}'
 const DRAFT_SUPPLY_PATH =
 	'/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft'
+const DRAFT_FROM_DOE_PATH =
+	'/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-doe'
+const DRAFT_FROM_DAFS_PATH =
+	'/api/v1/organizations/{organization_id}/does/{doe_id}/supplies/draft-from-dafs'
 
 export type Doe = Schemas.DoeResponse
 export type DoeSupply = Schemas.DoeSupply
@@ -35,6 +39,16 @@ export function useProjectDoe(organizationId: string, projectId: string) {
 			path: { organization_id: organizationId, project_id: projectId },
 		}).queryOptions,
 		enabled: Boolean(organizationId) && Boolean(projectId),
+		retry: false,
+	})
+}
+
+export function useDoe(organizationId: string, doeId: string) {
+	return useQuery({
+		...window.tanstackApi.get(DOE_PATH, {
+			path: { organization_id: organizationId, doe_id: doeId },
+		}).queryOptions,
+		enabled: Boolean(organizationId) && Boolean(doeId),
 		retry: false,
 	})
 }
@@ -97,6 +111,19 @@ export function useDeleteDoe() {
 export function useDraftDoeSupply() {
 	return useMutation({
 		...window.tanstackApi.mutation('post', DRAFT_SUPPLY_PATH).mutationOptions,
+	})
+}
+
+export function useDraftDoeSuppliesFromDoe() {
+	return useMutation({
+		...window.tanstackApi.mutation('post', DRAFT_FROM_DOE_PATH).mutationOptions,
+	})
+}
+
+export function useDraftDoeSuppliesFromDafs() {
+	return useMutation({
+		...window.tanstackApi.mutation('post', DRAFT_FROM_DAFS_PATH)
+			.mutationOptions,
 	})
 }
 
