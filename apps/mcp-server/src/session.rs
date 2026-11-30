@@ -54,6 +54,21 @@ pub struct SupplyRequest<'a> {
     pub destination: Option<&'a str>,
 }
 
+pub struct SupplyCopy<'a> {
+    pub doe_id: &'a str,
+    pub section_id: Option<&'a str>,
+    pub section_title: Option<&'a str>,
+    pub source_doe_id: &'a str,
+    pub supply_ids: &'a [String],
+}
+
+pub struct DafSupplies<'a> {
+    pub doe_id: &'a str,
+    pub section_id: Option<&'a str>,
+    pub section_title: Option<&'a str>,
+    pub daf_ids: &'a [String],
+}
+
 /// A supply typed in by the user rather than copied from the catalogue.
 pub struct ManualSupply<'a> {
     pub doe_id: &'a str,
@@ -698,6 +713,71 @@ impl<'a> Session<'a> {
         .await
     }
 
+    async fn push_drafts(
+        &self,
+        org: &str,
+        doe_id: &str,
+        section: SectionRef<'_>,
+        drafts: &Value,
+    ) -> Result<Value, Fault> {
+        let supplies = array(drafts);
+        self.write_doe(org, doe_id, |doe| {
+            supplies
+                .iter()
+                .try_for_each(|supply| push_supply(doe, section, supply.clone()))
+        })
+        .await
+    }
+
+    pub async fn copy_supplies(
+        &self,
+        organization: Option<&str>,
+        request: SupplyCopy<'_>,
+    ) -> Result<Value, Fault> {
+        let doe_id = uuid(request.doe_id)?;
+        let source_doe_id = uuid(request.source_doe_id)?;
+        let supply_ids = uuids(request.supply_ids, "supply_ids")?;
+        let org = self.organization_id(organization).await?;
+        let drafts = self
+            .api
+            .post(
+                self.token,
+                &format!("organizations/{org}/does/{doe_id}/supplies/draft-from-doe"),
+                &json!({"source_doe_id": source_doe_id, "supply_ids": supply_ids}),
+            )
+            .await?;
+        let section = SectionRef {
+            id: request.section_id,
+            title: request.section_title,
+        };
+        self.push_drafts(&org, &doe_id, section, &drafts["data"])
+            .await
+    }
+
+    pub async fn add_supplies_from_dafs(
+        &self,
+        organization: Option<&str>,
+        request: DafSupplies<'_>,
+    ) -> Result<Value, Fault> {
+        let doe_id = uuid(request.doe_id)?;
+        let daf_ids = uuids(request.daf_ids, "daf_ids")?;
+        let org = self.organization_id(organization).await?;
+        let drafts = self
+            .api
+            .post(
+                self.token,
+                &format!("organizations/{org}/does/{doe_id}/supplies/draft-from-dafs"),
+                &json!({"daf_ids": daf_ids}),
+            )
+            .await?;
+        let section = SectionRef {
+            id: request.section_id,
+            title: request.section_title,
+        };
+        self.push_drafts(&org, &doe_id, section, &drafts["data"])
+            .await
+    }
+
     pub async fn add_manual_supply(
         &self,
         organization: Option<&str>,
@@ -968,6 +1048,15 @@ pub(crate) fn uuid(raw: &str) -> Result<String, Fault> {
     Uuid::parse_str(raw)
         .map(|id| id.to_string())
         .map_err(|_| Fault::new(format!("identifiant invalide : « {raw} »")))
+}
+
+pub(crate) fn uuids(raw: &[String], argument: &str) -> Result<Vec<String>, Fault> {
+    if raw.is_empty() {
+        return Err(Fault::new(format!(
+            "`{argument}` doit contenir au moins un identifiant"
+        )));
+    }
+    raw.iter().map(|id| uuid(id)).collect()
 }
 
 fn update_body(doe: &Value) -> Value {

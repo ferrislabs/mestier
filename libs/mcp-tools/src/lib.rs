@@ -145,10 +145,13 @@ pub enum Tool {
     UpdateDafDossier,
     PlaceDafPhoto,
     ExportDafPdf,
+    CopyDafs,
+    CopyDoeSupplies,
+    AddDoeSuppliesFromDafs,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 87] = [
+    pub const ALL: [Tool; 90] = [
         Tool::ListOrganizations,
         Tool::ListProjects,
         Tool::GetProject,
@@ -236,6 +239,9 @@ impl Tool {
         Tool::UpdateDafDossier,
         Tool::PlaceDafPhoto,
         Tool::ExportDafPdf,
+        Tool::CopyDafs,
+        Tool::CopyDoeSupplies,
+        Tool::AddDoeSuppliesFromDafs,
     ];
 
     /// The name MCP clients call the tool by.
@@ -328,6 +334,9 @@ impl Tool {
             Self::UpdateDafDossier => "update_daf_dossier",
             Self::PlaceDafPhoto => "place_daf_photo",
             Self::ExportDafPdf => "export_daf_pdf",
+            Self::CopyDafs => "copy_dafs",
+            Self::CopyDoeSupplies => "copy_doe_supplies",
+            Self::AddDoeSuppliesFromDafs => "add_doe_supplies_from_dafs",
         }
     }
 
@@ -382,7 +391,10 @@ impl Tool {
             | Self::CreateDaf
             | Self::UpdateDaf
             | Self::UpdateDafDossier
-            | Self::PlaceDafPhoto => Access::Write,
+            | Self::PlaceDafPhoto
+            | Self::CopyDafs
+            | Self::CopyDoeSupplies
+            | Self::AddDoeSuppliesFromDafs => Access::Write,
             Self::ListOrganizations
             | Self::ListProjects
             | Self::GetProject
@@ -473,7 +485,10 @@ impl Tool {
             | Self::UpdateDaf
             | Self::UpdateDafDossier
             | Self::PlaceDafPhoto
-            | Self::ExportDafPdf => "doe",
+            | Self::ExportDafPdf
+            | Self::CopyDafs
+            | Self::CopyDoeSupplies
+            | Self::AddDoeSuppliesFromDafs => "doe",
             Self::SearchKnowledge
             | Self::GetKnowledgeArticle
             | Self::CreateKnowledgeNote
@@ -603,9 +618,12 @@ mod tests {
             [
                 "add_doe_file",
                 "add_doe_section",
+                "add_doe_supplies_from_dafs",
                 "add_doe_supply",
                 "add_doe_supply_from_product",
                 "add_task_comment",
+                "copy_dafs",
+                "copy_doe_supplies",
                 "create_customer",
                 "create_customer_contact",
                 "create_daf",
@@ -663,6 +681,8 @@ mod tests {
             (Tool::UpdateDafDossier, Access::Write),
             (Tool::PlaceDafPhoto, Access::Write),
             (Tool::ExportDafPdf, Access::Read),
+            (Tool::CopyDafs, Access::Write),
+            (Tool::AddDoeSuppliesFromDafs, Access::Write),
         ];
         for (tool, access) in expected {
             assert_eq!(tool.access(), access, "{tool}");
@@ -671,6 +691,13 @@ mod tests {
             assert!(tool.name().contains("daf"), "{tool}");
             assert!(!tool.name().contains("delete"), "{tool}");
         }
+    }
+
+    #[test]
+    fn copying_supplies_between_does_is_a_doe_write() {
+        assert_eq!(Tool::CopyDoeSupplies.access(), Access::Write);
+        assert_eq!(Tool::CopyDoeSupplies.domain(), "doe");
+        assert!(Tool::CopyDoeSupplies.is_organization_scoped());
     }
 
     #[test]

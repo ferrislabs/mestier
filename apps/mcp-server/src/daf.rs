@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     api::{Fault, MAX_PDF_BYTES},
-    session::{PdfOutcome, Session, uuid},
+    session::{PdfOutcome, Session, uuid, uuids},
     tools::{MestierTools, finish, json_result},
 };
 
@@ -305,6 +305,26 @@ impl Session<'_> {
         Ok(body["data"].clone())
     }
 
+    pub async fn copy_dafs(
+        &self,
+        organization: Option<&str>,
+        project_id: &str,
+        daf_ids: &[String],
+    ) -> Result<Value, Fault> {
+        let project_id = uuid(project_id)?;
+        let daf_ids = uuids(daf_ids, "daf_ids")?;
+        let org = self.organization_id(organization).await?;
+        let body = self
+            .api
+            .post(
+                self.token,
+                &format!("organizations/{org}/projects/{project_id}/dafs/copy"),
+                &json!({"daf_ids": daf_ids}),
+            )
+            .await?;
+        Ok(body["data"].clone())
+    }
+
     async fn update_daf_once(
         &self,
         org: &str,
@@ -468,6 +488,21 @@ pub struct CreateDafArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
+pub struct CopyDafsArgs {
+    #[schemars(
+        description = "Slug of the organization. Optional when the user belongs to exactly one organization; see list_organizations."
+    )]
+    pub organization: Option<String>,
+    #[schemars(description = "UUID of the project that receives the copies.")]
+    pub project_id: String,
+    #[schemars(
+        description = "UUIDs of the DAF to copy (see list_dafs on the source project), from any project of the organization. Copied in this order."
+    )]
+    pub daf_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct UpdateDafArgs {
     #[schemars(
         description = "Slug of the organization. Optional when the user belongs to exactly one organization; see list_organizations."
@@ -621,6 +656,34 @@ impl MestierTools {
             async {
                 let data = s
                     .get_daf(args.organization.as_deref(), &args.daf_id)
+                    .await?;
+                Ok(json_result(&data))
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Copy DAF from any project of the organization into a project, as new DAF numbered after its last one. Kept: designation, price reference, supplier, installer, characteristics, observations, image and attachments (the stored files are reused, nothing is uploaded). Reset: status back to pending, sent and return dates, review note, and the DAF's own project owner and manager, so the target dossier's are printed. The issue date is today. The source DAF are not modified. A project has at most 200 DAF. Returns the new DAF."
+    )]
+    #[tracing::instrument(name = "mcp.tool", skip_all, fields(tool = "copy_dafs"))]
+    async fn copy_dafs(
+        &self,
+        Parameters(args): Parameters<CopyDafsArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> CallToolResult {
+        let s = match self.session(&parts, "copy_dafs") {
+            Ok(s) => s,
+            Err(refusal) => return refusal,
+        };
+        finish(
+            async {
+                let data = s
+                    .copy_dafs(
+                        args.organization.as_deref(),
+                        &args.project_id,
+                        &args.daf_ids,
+                    )
                     .await?;
                 Ok(json_result(&data))
             }
