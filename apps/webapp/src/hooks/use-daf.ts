@@ -4,6 +4,8 @@ import { authStore } from '#/store/auth.store'
 
 const PROJECT_DAFS_PATH =
 	'/api/v1/organizations/{organization_id}/projects/{project_id}/dafs'
+const COPY_DAFS_PATH =
+	'/api/v1/organizations/{organization_id}/projects/{project_id}/dafs/copy'
 const DOSSIER_PATH =
 	'/api/v1/organizations/{organization_id}/projects/{project_id}/daf-dossier'
 const DAF_PATH = '/api/v1/organizations/{organization_id}/dafs/{daf_id}'
@@ -65,6 +67,16 @@ export function useCreateDaf() {
 	const invalidate = useDafInvalidation()
 	return useMutation({
 		...window.tanstackApi.mutation('post', PROJECT_DAFS_PATH).mutationOptions,
+		onSuccess: async () => {
+			await invalidate()
+		},
+	})
+}
+
+export function useCopyDafs() {
+	const invalidate = useDafInvalidation()
+	return useMutation({
+		...window.tanstackApi.mutation('post', COPY_DAFS_PATH).mutationOptions,
 		onSuccess: async () => {
 			await invalidate()
 		},

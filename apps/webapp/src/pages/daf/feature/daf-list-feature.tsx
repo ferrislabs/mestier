@@ -1,11 +1,12 @@
 import { Link } from '@tanstack/react-router'
-import { FileText, Loader2, Plus } from 'lucide-react'
+import { Copy, FileText, Loader2, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { RequirePermission } from '#/components/require-permission'
 import { Button } from '#/components/ui/button'
 import { useProjectDafs } from '#/hooks/use-daf'
 import { mutationErrorMessage } from '#/lib/api-error'
 import { buildOrgPath } from '#/modules/org-path'
+import { DafCopyFeature } from '#/pages/daf/feature/daf-copy-feature'
 import { DafCreateFeature } from '#/pages/daf/feature/daf-create-feature'
 import { DafDossierFeature } from '#/pages/daf/feature/daf-dossier-feature'
 import { DafEmptyState } from '#/pages/daf/ui/daf-empty-state'
@@ -23,6 +24,7 @@ export function DafListFeature({
 }) {
 	const listing = useProjectDafs(organizationId, projectId)
 	const [createOpen, setCreateOpen] = useState(false)
+	const [copyOpen, setCopyOpen] = useState(false)
 
 	if (listing.isLoading) {
 		return (
@@ -67,6 +69,15 @@ export function DafListFeature({
 							<Plus aria-hidden />
 							Nouvelle DAF
 						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => setCopyOpen(true)}
+						>
+							<Copy aria-hidden />
+							Copier d’un autre projet
+						</Button>
 					</RequirePermission>
 					{dafs.length === 0 ? (
 						<Button type="button" variant="outline" size="sm" disabled>
@@ -105,6 +116,13 @@ export function DafListFeature({
 				projectId={projectId}
 				onClose={() => setCreateOpen(false)}
 			/>
+			{copyOpen ? (
+				<DafCopyFeature
+					organizationId={organizationId}
+					projectId={projectId}
+					onClose={() => setCopyOpen(false)}
+				/>
+			) : null}
 		</div>
 	)
 }

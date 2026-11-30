@@ -15,6 +15,10 @@ import { buildOrgPath } from '#/modules/org-path'
 import { DeleteDoeFeature } from '#/pages/doe/feature/delete-doe-feature'
 import { DoeLayoutFeature } from '#/pages/doe/feature/doe-layout-feature'
 import { DoePhotoLibraryPickerFeature } from '#/pages/doe/feature/doe-photo-library-picker-feature'
+import {
+	DoeSupplyImportFeature,
+	type SupplyImportSource,
+} from '#/pages/doe/feature/doe-supply-import-feature'
 import { DoeSupplyPickerFeature } from '#/pages/doe/feature/doe-supply-picker-feature'
 import {
 	type LibraryTarget,
@@ -94,6 +98,10 @@ export function DoeEditorFeature({
 	const dirty = useDirtyBaseline(initial, form)
 	const [sheet, setSheet] = useState<SheetState | null>(null)
 	const [pickerSectionId, setPickerSectionId] = useState<string | null>(null)
+	const [importTarget, setImportTarget] = useState<{
+		sectionId: string
+		source: SupplyImportSource
+	} | null>(null)
 	const [libraryTarget, setLibraryTarget] = useState<LibraryTarget | null>(null)
 	const [notice, setNotice] = useState<string | null>(null)
 	const [layoutOpen, setLayoutOpen] = useState(false)
@@ -240,6 +248,8 @@ export function DoeEditorFeature({
 				),
 			),
 		onPickFromCatalog: (sectionId) => setPickerSectionId(sectionId),
+		onImportSupplies: (sectionId, source) =>
+			setImportTarget({ sectionId, source }),
 		onCreateSupply: (sectionId) =>
 			setSheet({
 				sectionId,
@@ -628,6 +638,29 @@ export function DoeEditorFeature({
 					}
 				}}
 				onClose={() => setPickerSectionId(null)}
+			/>
+
+			<DoeSupplyImportFeature
+				source={importTarget?.source ?? null}
+				organizationId={organizationId}
+				doeId={doe.id}
+				projectId={projectId}
+				onImported={(supplies) => {
+					if (!importTarget) return
+					const { sectionId } = importTarget
+					setSections((sections) =>
+						withSupplies(sections, sectionId, [
+							...suppliesOf(sections, sectionId),
+							...supplies,
+						]),
+					)
+					setNotice(
+						supplies.length > 1
+							? `${supplies.length} fournitures ajoutées, à enregistrer`
+							: 'Fourniture ajoutée, à enregistrer',
+					)
+				}}
+				onClose={() => setImportTarget(null)}
 			/>
 		</>
 	)
